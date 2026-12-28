@@ -44,14 +44,22 @@ router.get('/overview', async (req, res) => {
       }
     }
 
-    const userFilter = { _id: { $ne: myId } };
+    const myBlockedSet = new Set((req.user.blockedUsers || []).map((id) => id.toString()));
+    const userFilter = { _id: { $ne: myId }, isBlocked: { $ne: true } };
     if (query) {
       const regex = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       userFilter.$or = [{ name: regex }, { phoneNumber: regex }];
+    } else {
+      userFilter['settings.hideFromSuggestions'] = { $ne: true };
     }
 
     const allUsers = await User.find(userFilter).sort({ name: 1 }).limit(100);
     const suggestions = allUsers
+      .filter((u) => {
+        const uid = u._id.toString();
+        const theyBlockedMe = (u.blockedUsers || []).some((id) => id.toString() === myId.toString());
+        return !myBlockedSet.has(uid) && !theyBlockedMe;
+      })
       .map((u) => {
         const safe = u.toSafeJSON();
         const relation = relationByUserId.get(safe.id) || 'none';
@@ -59,11 +67,16 @@ router.get('/overview', async (req, res) => {
       })
       .filter((item) => (query ? true : item.relation !== 'friend'));
 
+    const blockedUsersDocs = myBlockedSet.size > 0
+      ? await User.find({ _id: { $in: Array.from(myBlockedSet) } }).sort({ name: 1 })
+      : [];
+
     return res.json({
       friends,
       incomingRequests,
       outgoingRequests,
       suggestions,
+      blockedUsers: blockedUsersDocs.map((u) => u.toSafeJSON()),
     });
   } catch (err) {
     return res.status(500).json({ message: 'Failed to load friends', error: err.message });
@@ -156,6 +169,38 @@ router.post('/respond', async (req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ message: 'Failed to respond to request', error: err.message });
+  }
+});
+
+router.post('/block', async (req, res) => {
+  try {
+    const { userId, block = true } = req.body;
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ message: 'Invalid userId' });
+    }
+    if (userId === req.user._id.toString()) {
+      return res.status(400).json({ message: 'Cannot block yourself' });
+    }
+
+    const target = await User.findById(userId);
+    if (!target) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    if (block) {
+      await User.updateOne({ _id: req.user._id }, { $addToSet: { blockedUsers: target._id } });
+    } else {
+      await User.updateOne({ _id: req.user._id }, { $pull: { blockedUsers: target._id } });
+    }
+
+    const updatedMe = await User.findById(req.user._id);
+    emitFriendsUpdate(req, target._id.toString());
+    return res.json({
+      user: updatedMe.toSafeJSON(),
+      message: block ? `${target.name} blocked` : `${target.name} unblocked`,
+    });
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to update block status', error: err.message });
   }
 });
 

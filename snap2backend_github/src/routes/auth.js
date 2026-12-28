@@ -73,6 +73,9 @@ router.post('/login', async (req, res) => {
     if (!valid) {
       return res.status(401).json({ message: 'Incorrect password' });
     }
+    if (user.isBlocked) {
+      return res.status(403).json({ message: 'Your account has been blocked by admin' });
+    }
 
     const token = jwt.sign({ userId: user._id.toString() }, JWT_SECRET, { expiresIn: '30d' });
     return res.json({

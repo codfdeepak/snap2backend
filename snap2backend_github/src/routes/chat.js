@@ -43,6 +43,16 @@ async function areFriends(userA, userB) {
   return Boolean(f);
 }
 
+async function isBlockedBetween(userA, userB) {
+  const [a, b] = await Promise.all([
+    User.findById(userA).select('blockedUsers'),
+    User.findById(userB).select('blockedUsers'),
+  ]);
+  const aBlockedB = (a?.blockedUsers || []).some((id) => id.toString() === userB.toString());
+  const bBlockedA = (b?.blockedUsers || []).some((id) => id.toString() === userA.toString());
+  return aBlockedB || bBlockedA;
+}
+
 async function getRetention(userA, userB) {
   const pairKey = ChatSetting.makePairKey(userA, userB);
   const setting = await ChatSetting.findOne({ pairKey });
@@ -213,6 +223,9 @@ router.post('/text', async (req, res) => {
     if (!(await areFriends(req.user._id, receiverId))) {
       return res.status(403).json({ message: 'Send and accept a friend request before chatting' });
     }
+    if (await isBlockedBetween(req.user._id, receiverId)) {
+      return res.status(403).json({ message: 'Messaging is blocked between you and this user' });
+    }
 
     const receiver = await User.findById(receiverId);
     if (!receiver) {
@@ -245,7 +258,7 @@ router.post('/text', async (req, res) => {
 
 router.post('/snap', upload.single('media'), async (req, res) => {
   try {
-    const { receiverId, snapType = 'short', caption = '' } = req.body;
+    const { receiverId, snapType = 'short', caption = '', replyToText = '' } = req.body;
 
     if (!mongoose.Types.ObjectId.isValid(receiverId)) {
       return res.status(400).json({ message: 'Invalid receiverId' });
@@ -258,6 +271,9 @@ router.post('/snap', upload.single('media'), async (req, res) => {
     }
     if (!(await areFriends(req.user._id, receiverId))) {
       return res.status(403).json({ message: 'Send and accept a friend request before sending snaps' });
+    }
+    if (await isBlockedBetween(req.user._id, receiverId)) {
+      return res.status(403).json({ message: 'Messaging is blocked between you and this user' });
     }
 
     const receiver = await User.findById(receiverId);

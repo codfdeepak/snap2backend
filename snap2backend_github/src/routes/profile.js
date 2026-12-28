@@ -1,4 +1,5 @@
 const express = require('express');
+const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const { authMiddleware } = require('../middleware/auth');
 
@@ -39,7 +40,7 @@ router.put('/me', async (req, res) => {
 
 router.put('/settings', async (req, res) => {
   try {
-    const { defaultSnapType, notificationsEnabled, readReceipts, darkTheme } = req.body;
+    const { defaultSnapType, notificationsEnabled, readReceipts, darkTheme, hideFromSuggestions } = req.body;
 
     if (defaultSnapType !== undefined) {
       if (!['short', 'long'].includes(defaultSnapType)) {
@@ -57,11 +58,36 @@ router.put('/settings', async (req, res) => {
     if (typeof darkTheme === 'boolean') {
       req.user.settings.darkTheme = darkTheme;
     }
+    if (typeof hideFromSuggestions === 'boolean') {
+      req.user.settings.hideFromSuggestions = hideFromSuggestions;
+    }
 
     await req.user.save();
     return res.json({ user: req.user.toSafeJSON() });
   } catch (err) {
     return res.status(500).json({ message: 'Failed to update settings', error: err.message });
+  }
+});
+
+router.put('/password', async (req, res) => {
+  try {
+    const currentPassword = String(req.body.currentPassword || '');
+    const newPassword = String(req.body.newPassword || '');
+
+    if (!currentPassword || newPassword.length < 6) {
+      return res.status(400).json({ message: 'Current password and new password (min 6 chars) required' });
+    }
+
+    const valid = await bcrypt.compare(currentPassword, req.user.passwordHash);
+    if (!valid) {
+      return res.status(401).json({ message: 'Current password is incorrect' });
+    }
+
+    req.user.passwordHash = await bcrypt.hash(newPassword, 10);
+    await req.user.save();
+    return res.json({ message: 'Password updated successfully' });
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to change password', error: err.message });
   }
 });
 

@@ -19,6 +19,10 @@ const settingsSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    hideFromSuggestions: {
+      type: Boolean,
+      default: false,
+    },
   },
   { _id: false }
 );
@@ -45,6 +49,16 @@ const userSchema = new mongoose.Schema(
       enum: ['user', 'admin'],
       default: 'user',
     },
+    isBlocked: {
+      type: Boolean,
+      default: false,
+    },
+    blockedUsers: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
     bio: {
       type: String,
       default: 'Hey there! I am using Snap2.',
@@ -68,6 +82,8 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     phoneNumber: this.phoneNumber,
     name: this.name,
     role: this.role || 'user',
+    isBlocked: Boolean(this.isBlocked),
+    blockedUserIds: (this.blockedUsers || []).map((id) => id.toString()),
     bio: this.bio,
     avatarUrl: this.avatarUrl,
     settings: this.settings,
